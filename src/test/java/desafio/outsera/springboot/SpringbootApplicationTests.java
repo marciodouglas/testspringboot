@@ -15,9 +15,8 @@ class SpringbootApplicationTests {
 
 	private final MockMvc mockMvc;
 
-	SpringbootApplicationTests(MockMvc mockMvc) {
-		this.mockMvc = mockMvc;
-	}
+	@Autowired
+	private MockMvc mockMvc;
 
 	@Test
 	void intervalsEndpointReturnsExpectedMinAndMax() throws Exception {

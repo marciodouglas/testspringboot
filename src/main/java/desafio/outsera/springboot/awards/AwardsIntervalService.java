@@ -5,6 +5,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 import org.springframework.stereotype.Service;
@@ -27,40 +28,51 @@ public class AwardsIntervalService {
     public ProducerIntervalsResponse calculateIntervals() {
         var winners = movieRepository.findByWinnerTrueOrderByYearAsc();
 
-        Map<String, List<Integer>> producerWins = new HashMap<>();
+        Map<String, Integer> lastWinYearByProducer = new HashMap<>();
+
+        int minInterval = Integer.MAX_VALUE;
+        int maxInterval = Integer.MIN_VALUE;
+        List<ProducerIntervalDto> minList = new ArrayList<>();
+        List<ProducerIntervalDto> maxList = new ArrayList<>();
+
         for (var movie : winners) {
-            var year = movie.getYear();
-            for (String producer : splitProducers(movie.getProducers())) {
-                producerWins.computeIfAbsent(producer, k -> new ArrayList<>()).add(year);
+            int year = movie.getYear();
+
+            Set<String> producers = Set.copyOf(splitProducers(movie.getProducers()));
+            for (String producer : producers) {
+                Integer previousWin = lastWinYearByProducer.get(producer);
+                if (previousWin != null) {
+                    int interval = year - previousWin;
+                    var dto = new ProducerIntervalDto(producer, interval, previousWin, year);
+
+                    if (interval < minInterval) {
+                        minInterval = interval;
+                        minList = new ArrayList<>();
+                        minList.add(dto);
+                    } else if (interval == minInterval) {
+                        minList.add(dto);
+                    }
+
+                    if (interval > maxInterval) {
+                        maxInterval = interval;
+                        maxList = new ArrayList<>();
+                        maxList.add(dto);
+                    } else if (interval == maxInterval) {
+                        maxList.add(dto);
+                    }
+                }
+
+                lastWinYearByProducer.put(producer, year);
             }
         }
 
-        List<ProducerIntervalDto> allIntervals = new ArrayList<>();
-        for (var entry : producerWins.entrySet()) {
-            var producer = entry.getKey();
-            var years = entry.getValue().stream().distinct().sorted().toList();
-            if (years.size() < 2) {
-                continue;
-            }
-
-            for (int i = 1; i < years.size(); i++) {
-                int previous = years.get(i - 1);
-                int following = years.get(i);
-                allIntervals.add(new ProducerIntervalDto(producer, following - previous, previous, following));
-            }
-        }
-
-        if (allIntervals.isEmpty()) {
+        if (minList.isEmpty() && maxList.isEmpty()) {
             return new ProducerIntervalsResponse(List.of(), List.of());
         }
 
-        int min = allIntervals.stream().min(Comparator.comparingInt(ProducerIntervalDto::interval)).orElseThrow().interval();
-        int max = allIntervals.stream().max(Comparator.comparingInt(ProducerIntervalDto::interval)).orElseThrow().interval();
-
-        var minList = allIntervals.stream().filter(i -> i.interval() == min).sorted(intervalComparator()).toList();
-        var maxList = allIntervals.stream().filter(i -> i.interval() == max).sorted(intervalComparator()).toList();
-
-        return new ProducerIntervalsResponse(minList, maxList);
+        var minSorted = minList.stream().sorted(intervalComparator()).toList();
+        var maxSorted = maxList.stream().sorted(intervalComparator()).toList();
+        return new ProducerIntervalsResponse(minSorted, maxSorted);
     }
 
     private static Comparator<ProducerIntervalDto> intervalComparator() {
